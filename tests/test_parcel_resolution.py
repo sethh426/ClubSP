@@ -95,7 +95,7 @@ def test_sheriff_retry_enriches_only_resolved_candidates(tmp_path):
     record = {
         "id": str(uuid4()), "source_id": "sheriff_sales",
         "name": "Allen County Sheriff mortgage foreclosure sales",
-        "url": "https://www.allencountysheriff.org/2026-sheriff-sales/",
+        "url": "https://www.allencountysheriff.org/2027-sheriff-sales/",
         "fetched_at": now.isoformat(), "status": "scheduled_sales",
         "candidates": [
             {
@@ -147,7 +147,7 @@ def test_scheduled_sheriff_candidate_can_stage_only_after_resolved_identity(tmp_
     record = {
         "id": check_id, "source_id": "sheriff_sales",
         "name": "Allen County Sheriff mortgage foreclosure sales",
-        "url": "https://www.allencountysheriff.org/2026-sheriff-sales/",
+        "url": "https://www.allencountysheriff.org/2027-sheriff-sales/",
         "fetched_at": now.isoformat(), "status": "scheduled_sales",
         "candidates": [{
             "address": "1201 HANCOCK AVE", "city": "Fort Wayne", "state": "IN", "zip": "46803",

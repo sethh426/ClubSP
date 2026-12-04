@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.discovery import parse_notice, rank_sheriff_research, sheriff_research_priority
+from app.discovery import fetch_sheriff_sales, parse_notice, rank_sheriff_research, sheriff_research_priority
 from app.service import Application
 from app.server import create_server
 
@@ -231,6 +231,66 @@ def test_sheriff_sale_no_sales_and_unknown_layout():
     assert result['status'] == 'no_inventory' and result['candidates'] == []
     with pytest.raises(ValueError, match='layout changed'):
         parse_notice('sheriff_sales', 'unrelated document', now)
+
+
+
+
+def test_sheriff_fetch_reads_multiple_sale_pdfs_for_same_month(monkeypatch):
+    index_url = "https://www.allencountysheriff.org/2027-sheriff-sales/"
+    html = b"""<a href="/jan.pdf">JANUARY 2027</a>
+    <a href="/feb-3.pdf">FEBRUARY 3 2027</a>
+    <a href="/feb-17.pdf">FEBRUARY 17 2027</a>"""
+    payloads = {
+        "https://www.allencountysheriff.org/jan.pdf": "JANUARY-CONTENT",
+        "https://www.allencountysheriff.org/feb-3.pdf": "FEBRUARY-3-CONTENT",
+        "https://www.allencountysheriff.org/feb-17.pdf": "FEBRUARY-17-CONTENT",
+    }
+    calls = []
+
+    def bounded(url, accept, limit):
+        calls.append(url)
+        if url == index_url:
+            return html, "text/html", url
+        return url.rsplit("/", 1)[-1].encode(), "application/pdf", url
+
+    class FakePage:
+        def __init__(self, value):
+            self.value = value
+
+        def extract_text(self, extraction_mode="layout"):
+            return self.value
+
+    class FakeReader:
+        def __init__(self, stream, strict=False):
+            key = "https://www.allencountysheriff.org/" + stream.read().decode()
+            self.pages = [FakePage(payloads[key])]
+
+    monkeypatch.setattr("app.discovery._bounded_response", bounded)
+    monkeypatch.setattr("app.discovery.PdfReader", FakeReader)
+    result = fetch_sheriff_sales(index_url, datetime(2026, 12, 4, tzinfo=timezone.utc))
+    assert calls == [index_url, *payloads.keys()]
+    assert all(f"[[SOURCE_DOCUMENT:{url}]]" in result for url in payloads)
+    assert "FEBRUARY-3-CONTENT" in result and "FEBRUARY-17-CONTENT" in result
+
+
+def test_2027_sheriff_parser_handles_multiple_allen_county_cities():
+    text = """[[SOURCE_DOCUMENT:https://www.allencountysheriff.org/wp-content/uploads/2026/11/JANUARY-2027.pdf]]
+1 1/13/2027 02D03-2510-MF-000427 10509 JOHNSON RD FORT WAYNE, IN 46818 $ 330,569.99 BRYAN REDMOND
+2 1/13/2027 02D03-2506-MF-000253 3990 OLIVENE COVE NEW HAVEN, IN 46774 $ 154,725.32 BARRY BARNES
+3 1/13/2027 02D03-2503-MF-000145 15818 N SR 1 SPENCERVILLE, IN 46778 $ 111,175.10 NICHOLAS ROHNER
+[[SOURCE_DOCUMENT:https://www.allencountysheriff.org/wp-content/uploads/2026/11/FEBRUARY-3-2027.pdf]]
+1 2/3/2027 02D03-2604-MF-000154 509 MILDRED AVE FORT WAYNE, IN 46808 $ 18,878.47 BARRY BARNES
+"""
+    result = parse_notice("sheriff_sales", text, datetime(2026, 12, 4, tzinfo=timezone.utc))
+    assert result["status"] == "scheduled_sales"
+    assert [(row["address"], row["city"], row["zip"]) for row in result["candidates"]] == [
+        ("10509 JOHNSON RD", "Fort Wayne", "46818"),
+        ("3990 OLIVENE COVE", "New Haven", "46774"),
+        ("15818 N SR 1", "Spencerville", "46778"),
+        ("509 MILDRED AVE", "Fort Wayne", "46808"),
+    ]
+    assert result["candidates"][0]["minimum_bid"] is None
+    assert result["candidates"][0]["judgment_amount"] == 330569.99
 
 
 def test_sheriff_discovery_persists_research_only_candidates_and_unknown_price_buyer_screen(tmp_path):
