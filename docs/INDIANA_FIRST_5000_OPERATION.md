@@ -151,9 +151,15 @@ Owner accepted the initial operating recommendation:
 ### Current official Allen County source notes
 
 - Sheriff 2027 schedule: https://www.allencountysheriff.org/2027-sheriff-sales/ — monthly PDF notices are published under the year page. The reader must support multiple sale-date PDFs for one month and every municipality represented in the county.
-- Delinquent property list: https://www.allencounty.in.gov/824/Delinquent-Property-List — the posted 2026 list is a static snapshot dated October 6, 2026. The county explicitly says these properties are **not available for sale**, the list is informational and may change daily, and it is not updated. Treat it only as a stale distress signal requiring current parcel/tax-status verification; never describe it as an available inventory.
-- Assessor property records: https://www.allencounty.in.gov/property-record-cards — property record cards and transfers/value changes are updated monthly. Use as identity/context evidence, not as an appraisal or ARV.
-- Tax sale information: https://www.allencounty.in.gov/270/Tax-Sale — prior sold-property records can help study recorded sale outcomes. Tax-sale eligibility, redemption and federal-lien issues require separate review; do not treat tax-sale lists as clean acquisitions.
+**Active research sources**
+- Sheriff 2027 schedule: https://www.allencountysheriff.org/2027-sheriff-sales/ — actual scheduled mortgage-foreclosure sale notices. Monitor case status and outcomes; this is an auction pipeline, not off-market seller inventory. Do not bid without verified capital, terms, title and owner approval.
+- Public Access Tax Information: https://www.allencounty.in.gov/320/Public-Access-Tax-Information — parcel-level tax bills and property record cards for verification after a candidate is found. This is a verification source, not an opportunity list.
+- Prior tax-sale sold-property records: https://www.allencounty.in.gov/270/Tax-Sale — historical buyer/outcome research only. A previously sold parcel is not available inventory.
+
+**Explicitly excluded from active lead collection**
+- Delinquent Property List: https://www.allencounty.in.gov/824/Delinquent-Property-List — the county says these properties are not available for sale and the list is informational and not updated. Do not ingest it as actionable leads or spend collection/review effort on it.
+- ACCDC Properties: https://www.allencounty.in.gov/334/ACCDC-Properties — the county currently reports no properties available and asks users to check again around mid-March 2027. Do not poll or build a collector now; recheck manually after that date only if inventory is reported.
+- Tax-sale auction participation — not a first-$5,000 strategy unless actual capital, legal/title review, redemption exposure and total cash requirements are independently established.
 
 ### First pilot acceptance evidence
 
