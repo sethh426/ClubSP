@@ -114,7 +114,7 @@ def fetch_sheriff_sales(index_url, now):
 _SHERIFF_ROW = re.compile(
     r'^\s*\d+\s+(?P<sale>\d{1,2}/\d{1,2}/\d{4})\s+'
     r'(?P<cause>\S+-MF-\S+)\s+'
-    r'(?P<location>.+?)\s+[,.]?\s+IN\s+(?P<zip>\d{5})\s+'
+    r'(?P<location>.+?)[,.]?\s+IN\s+(?P<zip>\d{5})\s+'
     r'(?:(?P<cancel>\d{1,2}/\d{1,2}/\d{4})\s+)?'
     r'\$\s*(?P<judgment>[\d,]+\.\d{2})\b'
 )
