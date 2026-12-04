@@ -233,6 +233,27 @@ def test_sheriff_sale_no_sales_and_unknown_layout():
         parse_notice('sheriff_sales', 'unrelated document', now)
 
 
+
+def test_2027_sheriff_parser_handles_multiple_allen_county_cities():
+    text = """[[SOURCE_DOCUMENT:https://www.allencountysheriff.org/wp-content/uploads/2026/11/JANUARY-2027.pdf]]
+1 1/13/2027 02D03-2510-MF-000427 10509 JOHNSON RD FORT WAYNE, IN 46818 $ 330,569.99 BRYAN REDMOND
+2 1/13/2027 02D03-2506-MF-000253 3990 OLIVENE COVE NEW HAVEN, IN 46774 $ 154,725.32 BARRY BARNES
+3 1/13/2027 02D03-2503-MF-000145 15818 N SR 1 SPENCERVILLE, IN 46778 $ 111,175.10 NICHOLAS ROHNER
+[[SOURCE_DOCUMENT:https://www.allencountysheriff.org/wp-content/uploads/2026/11/FEBRUARY-3-2027.pdf]]
+1 2/3/2027 02D03-2604-MF-000154 509 MILDRED AVE FORT WAYNE, IN 46808 $ 18,878.47 BARRY BARNES
+"""
+    result = parse_notice("sheriff_sales", text, datetime(2026, 12, 4, tzinfo=timezone.utc))
+    assert result["status"] == "scheduled_sales"
+    assert [(row["address"], row["city"], row["zip"]) for row in result["candidates"]] == [
+        ("10509 JOHNSON RD", "Fort Wayne", "46818"),
+        ("3990 OLIVENE COVE", "New Haven", "46774"),
+        ("15818 N SR 1", "Spencerville", "46778"),
+        ("509 MILDRED AVE", "Fort Wayne", "46808"),
+    ]
+    assert result["candidates"][0]["minimum_bid"] is None
+    assert result["candidates"][0]["judgment_amount"] == 330569.99
+
+
 def test_sheriff_discovery_persists_research_only_candidates_and_unknown_price_buyer_screen(tmp_path):
     app = Application(tmp_path/'app.db')
     app.sheriff_discovery_fetch = lambda url, now: SHERIFF_TEXT
