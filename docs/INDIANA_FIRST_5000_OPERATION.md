@@ -138,3 +138,23 @@ net contribution.
 The first county used for a technical canary is Allen County because that is the
 existing implemented path. The actual commercial target county, initial strategy,
 available cash/risk limits and verified buyer demand still require owner review.
+
+
+## Territory decision — 2026-12-04
+
+Owner accepted the initial operating recommendation:
+
+- **Allen County, Indiana:** first technical pilot. The immediate canary is the official sheriff-sale notice feed plus exact Allen County GIS parcel resolution. This is a test of source reliability, identity matching, evidence provenance and review workflow—not a decision to buy at auction.
+- **Marion County, Indiana:** parallel opportunity research. Do not enable collection or outreach until official sources, access rights, data fields, coverage and bounded request limits are reviewed.
+- **No commercial acquisition territory is approved yet.** The Allen County technical pilot does not imply available capital, buyer commitment, legal authority to assign a contract, or permission to contact owners.
+
+### Current official Allen County source notes
+
+- Sheriff 2027 schedule: https://www.allencountysheriff.org/2027-sheriff-sales/ — monthly PDF notices are published under the year page. The reader must support multiple sale-date PDFs for one month and every municipality represented in the county.
+- Delinquent property list: https://www.allencounty.in.gov/824/Delinquent-Property-List — the posted 2026 list is a static snapshot dated October 6, 2026. The county explicitly says these properties are **not available for sale**, the list is informational and may change daily, and it is not updated. Treat it only as a stale distress signal requiring current parcel/tax-status verification; never describe it as an available inventory.
+- Assessor property records: https://www.allencounty.in.gov/property-record-cards — property record cards and transfers/value changes are updated monthly. Use as identity/context evidence, not as an appraisal or ARV.
+- Tax sale information: https://www.allencounty.in.gov/270/Tax-Sale — prior sold-property records can help study recorded sale outcomes. Tax-sale eligibility, redemption and federal-lien issues require separate review; do not treat tax-sale lists as clean acquisitions.
+
+### First pilot acceptance evidence
+
+A pilot report must state the exact source URL and retrieval time, source document date, row count, excluded/cancelled rows, unique case count, unique parcel count, identity-resolution outcomes, unresolved/ambiguous cases, and source hashes. It must not treat judgment amounts as opening bids or acquisition prices. A parser pass is not a live source canary; a live canary requires a bounded retrieval on the actual authorized host and independent verification against the official source.
