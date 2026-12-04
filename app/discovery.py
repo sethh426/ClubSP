@@ -22,7 +22,7 @@ from .schema import assert_component_compatible, ensure_component
 SOURCES = {
     'accdc': {'name': 'Allen County ACCDC availability', 'url': 'https://www.allencounty.in.gov/334/ACCDC-Properties'},
     'north_campus': {'name': 'Allen County North Campus sale notice', 'url': 'https://www.allencounty.in.gov/1305/Sale-of-North-Campus-Property'},
-    'sheriff_sales': {'name': 'Allen County Sheriff mortgage foreclosure sales', 'url': 'https://www.allencountysheriff.org/2026-sheriff-sales/'},
+    'sheriff_sales': {'name': 'Allen County Sheriff mortgage foreclosure sales', 'url': 'https://www.allencountysheriff.org/2027-sheriff-sales/'},
 }
 
 
@@ -88,26 +88,24 @@ def fetch_sheriff_sales(index_url, now):
         wanted.append(f'{calendar.month_name[m].upper()} {y}')
     links = {}
     for href, label in parser.links:
-        key = label.strip().upper()
+        key = re.sub(r'\s+\d{1,2}(?= \d{4}$)', '', label.strip().upper())
         if key in wanted and href.lower().endswith('.pdf'):
-            links[key] = urljoin(index_url, href)
+            links.setdefault(key, []).append(urljoin(index_url, href))
     if not links:
         raise ValueError('No current sheriff-sale documents were found on the official index')
     documents = []
     for label in wanted:
-        url = links.get(label)
-        if not url:
-            continue
-        pdf, pdf_type, final_url = _bounded_response(url, 'application/pdf', 1048576)
-        if 'application/pdf' not in pdf_type:
-            raise ValueError('Unexpected sheriff-sale document format')
-        reader = PdfReader(io.BytesIO(pdf), strict=False)
-        if not 1 <= len(reader.pages) <= 10:
-            raise ValueError('Sheriff-sale document has an unsupported page count')
-        text = '\n'.join(page.extract_text(extraction_mode='layout') or '' for page in reader.pages)
-        if len(text) > 200000:
-            raise ValueError('Sheriff-sale extracted text exceeds supported size')
-        documents.append(f'[[SOURCE_DOCUMENT:{final_url}]]\n{text}')
+        for url in links.get(label, []):
+            pdf, pdf_type, final_url = _bounded_response(url, 'application/pdf', 1048576)
+            if 'application/pdf' not in pdf_type:
+                raise ValueError('Unexpected sheriff-sale document format')
+            reader = PdfReader(io.BytesIO(pdf), strict=False)
+            if not 1 <= len(reader.pages) <= 10:
+                raise ValueError('Sheriff-sale document has an unsupported page count')
+            text = '\n'.join(page.extract_text(extraction_mode='layout') or '' for page in reader.pages)
+            if len(text) > 200000:
+                raise ValueError('Sheriff-sale extracted text exceeds supported size')
+            documents.append(f'[[SOURCE_DOCUMENT:{final_url}]]\n{text}')
     if not documents:
         raise ValueError('Current sheriff-sale documents could not be read')
     return '\n'.join(documents)
@@ -116,10 +114,11 @@ def fetch_sheriff_sales(index_url, now):
 _SHERIFF_ROW = re.compile(
     r'^\s*\d+\s+(?P<sale>\d{1,2}/\d{1,2}/\d{4})\s+'
     r'(?P<cause>\S+-MF-\S+)\s+'
-    r'(?P<address>.+? FORT WAYNE[,.] IN \d{5})\s+'
+    r'(?P<location>.+?)\s+[,.]?\s+IN\s+(?P<zip>\d{5})\s+'
     r'(?:(?P<cancel>\d{1,2}/\d{1,2}/\d{4})\s+)?'
     r'\$\s*(?P<judgment>[\d,]+\.\d{2})\b'
 )
+_ALLEN_CITIES = ("FORT WAYNE", "NEW HAVEN", "SPENCERVILLE", "MONROEVILLE", "HUNTERTOWN", "YODER", "HARLAN")
 
 
 def parse_sheriff_sales(body, now):
@@ -145,13 +144,19 @@ def parse_sheriff_sales(body, now):
         if sale_date < local_today:
             past += 1
             continue
-        full_address = ' '.join(match.group('address').split()).replace(' FORT WAYNE. IN ', ' FORT WAYNE, IN ')
-        before_city, zip_code = full_address.rsplit(' FORT WAYNE, IN ', 1)
+        location = ' '.join(match.group('location').split()).strip(' ,.')
+        city = next((value for value in _ALLEN_CITIES if location.upper().endswith(' ' + value)), None)
+        if not city:
+            raise ValueError('Sheriff-sale address contains an unrecognized Allen County city')
+        street = location[:-len(city)].strip(' ,.')
+        if not street:
+            raise ValueError('Sheriff-sale address is missing its street component')
+        zip_code = match.group('zip')
         amount = float(match.group('judgment').replace(',', ''))
         if not 0 < amount <= 1000000000:
             raise ValueError('Invalid sheriff-sale judgment amount')
         candidates.append({
-            'address': before_city, 'city': 'Fort Wayne', 'state': 'IN', 'zip': zip_code,
+            'address': street, 'city': city.title(), 'state': 'IN', 'zip': zip_code,
             'cause_number': match.group('cause'), 'sale_date': sale_date.isoformat(),
             'judgment_amount': amount, 'cancellation_date': '',
             'parcel_ids': [], 'minimum_bid': None, 'intake_supported': False,
