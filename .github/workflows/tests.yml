@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
@@ -30,7 +30,7 @@ jobs:
           path: pytest-${{ matrix.python-version }}.xml
           retention-days: 2
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -65,7 +65,7 @@ jobs:
           retention-days: 7
   meta-live:
     if: github.head_ref == 'sentras-foundation-20261006' || github.base_ref == 'sentras-foundation-20261006'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
