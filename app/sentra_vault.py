@@ -191,7 +191,9 @@ def export_application_vault(application: Any, vault_dir: str | os.PathLike[str]
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    from .gmail import load_local_environment
 
+    load_local_environment(Path(__file__).resolve().parent.parent / ".env")
     parser = argparse.ArgumentParser(description="Export the canonical Sentra registry to an Obsidian vault")
     parser.add_argument("--db", default="data/clubsp.sqlite3", help="Sentra SQLite database path")
     parser.add_argument("--vault", default=os.environ.get("SENTRA_OBSIDIAN_VAULT"),
