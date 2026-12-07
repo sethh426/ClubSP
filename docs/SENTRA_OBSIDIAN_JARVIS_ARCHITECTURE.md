@@ -167,3 +167,16 @@ No milestone is complete because a document or synthetic test exists. Local test
 3. Expose a read-only, owner-authenticated export endpoint/CLI that calls the canonical catalog state; do not add an Obsidian write-back path.
 4. Select one source with a current sale inventory and an approved zero-cost adapter for M2. If no current inventory exists, record a no-inventory result and stop rather than manufacturing leads.
 5. Only after M2, build normalized evidence and the availability state machine.
+
+
+### M1 integration usage
+
+The application integration is implemented in `app/sentra_vault.py`:
+
+- CLI: `python -m app.sentra_vault --db data/clubsp.sqlite3 --vault "/absolute/path/to/Sentra-Vault"`
+- Or configure `SENTRA_OBSIDIAN_VAULT=/absolute/path/to/Sentra-Vault` and run `python -m app.sentra_vault --db data/clubsp.sqlite3`.
+- Authenticated application endpoint: `POST /api/sentras/obsidian/export` with an empty JSON object (`{}`) and the normal owner session plus same-origin request headers. The server reads the destination only from `SENTRA_OBSIDIAN_VAULT`; clients cannot supply or override a filesystem path.
+- Export reads the canonical `Application.sentra_catalog_state` in pages. It rejects a registry revision change during pagination rather than publishing a mixed snapshot.
+- Export writes only generated projection files and the manifest; it never deletes unrelated vault notes and offers no Obsidian-to-Sentra write-back.
+
+M1 verification covers endpoint authentication/origin behavior, configured-path enforcement, source catalog paging/revision consistency, deterministic rendering and preservation of unrelated notes. The destination path must be configured on the machine running the application; a successful CI test does not prove the user's actual Obsidian vault has been connected.
