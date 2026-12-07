@@ -158,3 +158,53 @@ def write_vault(vault_dir: str | os.PathLike[str], snapshot: Mapping[str, Any]) 
         written.append(relative)
     return {"registry_revision": snapshot["registry_revision"], "files_written": written,
             "source_count": len(snapshot["sentras"]), "projection": "read_only"}
+
+
+def application_catalog_snapshot(application: Any) -> dict[str, Any]:
+    """Read the complete canonical registry, rejecting mixed-revision pagination."""
+    page_size = 200
+    first = application.sentra_catalog_state(limit=page_size, offset=0)
+    revision = _text(first.get("registry_revision"), "registry revision", 128)
+    sources = list(first.get("sentras", []))
+    pagination = first.get("pagination", {})
+    offset = len(sources)
+    while pagination.get("has_more"):
+        page = application.sentra_catalog_state(limit=page_size, offset=offset)
+        if page.get("registry_revision") != revision:
+            raise RuntimeError("Sentra registry changed during export; retry against one revision")
+        batch = page.get("sentras", [])
+        if not isinstance(batch, list) or not batch:
+            raise RuntimeError("Sentra catalog pagination did not make progress")
+        sources.extend(batch)
+        offset += len(batch)
+        pagination = page.get("pagination", {})
+    return {"registry_revision": revision, "sentras": sources}
+
+
+def export_application_vault(application: Any, vault_dir: str | os.PathLike[str]) -> dict[str, Any]:
+    """Export the application's canonical Sentra registry to a configured Obsidian vault."""
+    snapshot = application_catalog_snapshot(application)
+    result = write_vault(vault_dir, snapshot)
+    result["registry_source"] = "application.sentra_catalog_state"
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Export the canonical Sentra registry to an Obsidian vault")
+    parser.add_argument("--db", default="data/clubsp.sqlite3", help="Sentra SQLite database path")
+    parser.add_argument("--vault", default=os.environ.get("SENTRA_OBSIDIAN_VAULT"),
+                        help="Obsidian vault directory (or set SENTRA_OBSIDIAN_VAULT)")
+    args = parser.parse_args(argv)
+    if not args.vault:
+        parser.error("set SENTRA_OBSIDIAN_VAULT or pass --vault")
+    from .service import Application
+
+    result = export_application_vault(Application(args.db), args.vault)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
