@@ -78,3 +78,47 @@ def test_write_vault_only_replaces_projection_files(tmp_path):
     assert result["source_count"] == 1
     assert (tmp_path / "Sentra/00 - Sentra Home.md").exists()
     assert unrelated.read_text(encoding="utf-8") == "keep me"
+
+
+def test_application_snapshot_collects_pages_from_one_revision():
+    from app.sentra_vault import application_catalog_snapshot
+
+    class FakeApplication:
+        def sentra_catalog_state(self, *, limit, offset):
+            assert limit == 200
+            if offset == 0:
+                return {"registry_revision": "revision-1", "sentras": [source(id="source_a")],
+                        "pagination": {"has_more": True}}
+            return {"registry_revision": "revision-1", "sentras": [source(id="source_b")],
+                    "pagination": {"has_more": False}}
+
+    result = application_catalog_snapshot(FakeApplication())
+    assert result["registry_revision"] == "revision-1"
+    assert [row["id"] for row in result["sentras"]] == ["source_a", "source_b"]
+
+
+def test_application_snapshot_rejects_registry_revision_change():
+    from app.sentra_vault import application_catalog_snapshot
+
+    class ChangingApplication:
+        def sentra_catalog_state(self, *, limit, offset):
+            revision = "revision-1" if offset == 0 else "revision-2"
+            return {"registry_revision": revision, "sentras": [source(id=f"source_{offset}")],
+                    "pagination": {"has_more": offset == 0}}
+
+    with pytest.raises(RuntimeError, match="registry changed"):
+        application_catalog_snapshot(ChangingApplication())
+
+
+def test_export_application_vault_uses_canonical_catalog(tmp_path):
+    from app.sentra_vault import export_application_vault
+
+    class FakeApplication:
+        def sentra_catalog_state(self, *, limit, offset):
+            return {"registry_revision": "live-registry-revision",
+                    "sentras": [source()], "pagination": {"has_more": False}}
+
+    result = export_application_vault(FakeApplication(), tmp_path / "vault")
+    assert result["registry_revision"] == "live-registry-revision"
+    assert result["registry_source"] == "application.sentra_catalog_state"
+    assert (tmp_path / "vault/02 - Sources/allen_county_accdc.md").exists()
