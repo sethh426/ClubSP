@@ -77,6 +77,7 @@ class GmailConnection:
             if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                     or parsed.path != CALLBACK or parsed.query or parsed.fragment):
                 raise ValueError("GOOGLE_REDIRECT_URI must be an HTTPS Gmail callback URL")
+        self.trusted_origin = None
         self.path = Path(directory) / "gmail-token.json"
         self.request = request or google_request
         self.clock = clock or time.time
@@ -120,7 +121,10 @@ class GmailConnection:
 
     def begin(self, origin, include_send=False):
         parts = urlsplit(origin)
-        if parts.hostname not in {"127.0.0.1", "localhost"} or parts.scheme != "http":
+        if self.trusted_origin:
+            if origin != self.trusted_origin or self.external_callback != self.trusted_origin + CALLBACK:
+                raise ValueError("PORT Gmail callback must match its configured HTTPS origin")
+        elif parts.hostname not in {"127.0.0.1", "localhost"} or parts.scheme != "http":
             raise ValueError("This release supports the trusted local application origin only")
         if not self.status(origin)["configured"]:
             raise ValueError("Configure the Google client and expected mailbox before connecting")

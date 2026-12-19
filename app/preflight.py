@@ -41,6 +41,13 @@ def deployment_readiness(database_path, gmail=None, auth=None, environment=None)
     db_ok, db_status = database_ready(database_path)
     checks = {"database": db_status, "owner_auth": "enabled" if auth.enabled else "disabled"}
     ready = db_ok
+    if getattr(auth, "passkey_required", False):
+        checks["passkey"] = "enrolled" if auth.enrolled else "enrollment_required"
+        checks["private_origin"] = auth.origin
+        # Setup can run while un-enrolled; all protected endpoints remain gated.
+        if gmail.external_callback and gmail.external_callback != auth.origin + "/auth/gmail/callback":
+            checks["https_callback"] = "invalid"
+            return {"ready": False, "environment": environment, "checks": checks}
     if environment == "production":
         if not auth.enabled:
             ready = False
@@ -64,7 +71,13 @@ def main():
     parser.add_argument("--env-file", default=".env")
     args = parser.parse_args()
     load_local_environment(args.env_file)
-    result = deployment_readiness(args.db)
+    directory = os.environ.get("PORT_AUTH_DIRECTORY", "")
+    if directory:
+        from .port_auth import PasskeyOwnerAuth
+        auth = PasskeyOwnerAuth(directory)
+    else:
+        auth = OwnerAuth()
+    result = deployment_readiness(args.db, auth=auth)
     print(json.dumps(result, sort_keys=True))
     raise SystemExit(0 if result["ready"] else 1)
 
