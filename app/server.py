@@ -18,11 +18,16 @@ from .funding import FundingBook
 from .relationships import RelationshipBook
 from .command_center import build_command_center
 from .port_overview import port_overview
+from .port_parcels import PortParcelResearch
+from .port_market import PortMarketBook, market_state, reviewed_contract
 from .auth import OwnerAuth, SESSION_COOKIE
 from .preflight import deployment_readiness
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
+    "/admin": ("port.html", "text/html; charset=utf-8"),
+    "/port.js": ("port.js", "text/javascript; charset=utf-8"),
+    "/port.css": ("port.css", "text/css; charset=utf-8"),
     "/login": ("login.html", "text/html; charset=utf-8"),
     "/login.js": ("login.js", "text/javascript; charset=utf-8"),
     "/relationships": ("relationships.html", "text/html; charset=utf-8"),
@@ -55,6 +60,8 @@ def reject_constant(value):
 def handler_for(application, gmail, auth=None):
     funding = FundingBook(application.database)
     relationships = RelationshipBook(application)
+    port_market = PortMarketBook(application.database)
+    port_parcels = PortParcelResearch(application.database)
     auth = auth or OwnerAuth()
     class Handler(BaseHTTPRequestHandler):
         def send_content(self, code, body, content_type="application/json; charset=utf-8"):
@@ -102,6 +109,9 @@ def handler_for(application, gmail, auth=None):
             return auth.valid(self.session_token())
 
         def require_auth(self, path):
+            if (path in {"/admin", "/port.js", "/port.css"} or path.startswith("/api/port/")) and not auth.enabled:
+                self.send_json(503, {"error": "PORT requires configured owner authentication"})
+                return False
             if not auth.enabled or path in {"/login", "/login.js", "/style.css", "/api/health", "/api/ready", CALLBACK}:
                 return True
             if self.authenticated():
@@ -179,6 +189,45 @@ def handler_for(application, gmail, auth=None):
             elif path == "/api/relationships":
                 try:
                     self.send_json(200, self.relationship_state())
+                except sqlite3.Error:
+                    self.send_json(503, {"error": "Database temporarily unavailable"})
+            elif path == "/api/port/desk":
+                try:
+                    workspace = application.state()
+                    rel = self.relationship_state()
+                    market = market_state(workspace, rel, port_market.observations())
+                    overview = port_overview(workspace, funding.state(workspace), rel, gmail.status(self.gmail_origin()))
+                    contracts = []
+                    with application.database.session() as (connection, _):
+                        for state in workspace.get("transactions", {}).values():
+                            for document in state.get("documents", []):
+                                try:
+                                    doc = reviewed_contract(connection, document["id"])
+                                except (ValueError, LookupError):
+                                    continue
+                                contracts.append({
+                                    "id": doc["id"], "address": doc["address"],
+                                    "kind": doc["document_kind"], "version": doc["version_reference"],
+                                })
+                    self.send_json(200, {
+                        "overview": overview, "market": market,
+                        "discovery": application.discovery_state(),
+                        "parcel_run": port_parcels.latest(),
+                        "provider_integrations": workspace.get("provider_integrations", {}),
+                        "search_intents": workspace.get("commitment_graph", {}).get("search_intents", []),
+                        "candidate_rows": workspace.get("sourcing", {}).get("rows", []),
+                        "deals": [{key: d[key] for key in ("id", "address", "city", "state", "stage", "strategy")} for d in workspace["deals"]],
+                        "seller_contacts": [{key: c[key] for key in ("id", "name", "email", "permission_status", "property_id", "role_reference", "role")} for c in workspace.get("communications", {}).get("contacts", [])],
+                        "contracts": contracts,
+                        "delivery_recipients": [
+                            {"id": r["id"], "name": r["profile"]["name"], "email": r["profile"]["email"],
+                             "profile_id": r["profile"]["id"], "event_id": r["event_id"],
+                             "kind": r["profile"]["kind"], "markets": r["profile"]["markets"],
+                             "draft_id": r["saved_drafts"][0]["id"] if r["saved_drafts"] else None}
+                            for r in rel["relationships"] if not r["blocked"] and not r["paused"]
+                            and r["profile"]["email"] and r["profile"]["permission"] == "owner_reviewed"
+                        ],
+                    })
                 except sqlite3.Error:
                     self.send_json(503, {"error": "Database temporarily unavailable"})
             elif path == "/api/port/overview":
@@ -261,6 +310,16 @@ def handler_for(application, gmail, auth=None):
                     self.end_headers()
                     self.wfile.write(body)
                     return
+                elif path == "/api/port/parcels":
+                    if origin != self.gmail_origin():
+                        self.send_json(403, {"error": "A matching Origin is required"})
+                        return
+                    result = port_parcels.search(data)
+                elif path == "/api/port/prices":
+                    if origin != self.gmail_origin():
+                        self.send_json(403, {"error": "A matching Origin is required"})
+                        return
+                    result = port_market.record(data)
                 elif path == "/api/discovery/snapshot":
                     if origin != self.gmail_origin():
                         self.send_json(403, {"error": "A matching Origin is required"})
