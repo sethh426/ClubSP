@@ -3,6 +3,8 @@ import sqlite3
 import pytest
 
 from app.funding import FundingBook
+from app.port_market import PortMarketBook
+from app.port_parcels import PortParcelResearch
 from app.relationships import RelationshipBook
 from app.schema import (
     COMPONENT_VERSIONS,
@@ -19,6 +21,8 @@ def test_all_runtime_schema_components_register_and_survive_restart(tmp_path):
     app = Application(path)
     RelationshipBook(app)
     FundingBook(app.database)
+    PortMarketBook(app.database)
+    PortParcelResearch(app.database)
     with app.database.session() as (connection, _):
         state = schema_state(connection)
     assert {name: item["version"] for name, item in state.items()} == COMPONENT_VERSIONS
@@ -26,6 +30,8 @@ def test_all_runtime_schema_components_register_and_survive_restart(tmp_path):
     restarted = Application(path)
     RelationshipBook(restarted)
     FundingBook(restarted.database)
+    PortMarketBook(restarted.database)
+    PortParcelResearch(restarted.database)
     with restarted.database.session() as (connection, _):
         again = schema_state(connection)
     assert {name: item["version"] for name, item in again.items()} == COMPONENT_VERSIONS

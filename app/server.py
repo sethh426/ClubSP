@@ -17,11 +17,18 @@ from .gmail_send import send_approved_draft
 from .funding import FundingBook
 from .relationships import RelationshipBook
 from .command_center import build_command_center
+from .port_overview import port_overview
+from .port_parcels import PortParcelResearch
+from .port_market import PortMarketBook, market_state, reviewed_contract
 from .auth import OwnerAuth, SESSION_COOKIE
+from .port_auth import PasskeyOwnerAuth, SESSION_SECONDS
 from .preflight import deployment_readiness
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
+    "/admin": ("port.html", "text/html; charset=utf-8"),
+    "/port.js": ("port.js", "text/javascript; charset=utf-8"),
+    "/port.css": ("port.css", "text/css; charset=utf-8"),
     "/login": ("login.html", "text/html; charset=utf-8"),
     "/login.js": ("login.js", "text/javascript; charset=utf-8"),
     "/relationships": ("relationships.html", "text/html; charset=utf-8"),
@@ -54,7 +61,14 @@ def reject_constant(value):
 def handler_for(application, gmail, auth=None):
     funding = FundingBook(application.database)
     relationships = RelationshipBook(application)
+    port_market = PortMarketBook(application.database)
+    port_parcels = PortParcelResearch(application.database)
     auth = auth or OwnerAuth()
+    passkey_mode = bool(getattr(auth, "passkey_required", False))
+    if passkey_mode:
+        if gmail.external_callback and gmail.external_callback != auth.origin + CALLBACK:
+            raise ValueError("Gmail callback must match the configured PORT origin")
+        gmail.trusted_origin = auth.origin
     class Handler(BaseHTTPRequestHandler):
         def send_content(self, code, body, content_type="application/json; charset=utf-8"):
             if isinstance(body, str):
@@ -78,16 +92,18 @@ def handler_for(application, gmail, auth=None):
             self.send_content(code, dumps(data))
 
         def valid_host(self):
+            if passkey_mode:
+                return self.headers.get("Host") == auth.rp_id
             port = self.server.server_address[1]
             return self.headers.get("Host") in {
                 f"127.0.0.1:{port}", f"localhost:{port}",
             }
 
         def gmail_origin(self):
-            return "http://" + self.headers["Host"]
+            return auth.origin if passkey_mode else "http://" + self.headers["Host"]
 
         def auth_secure(self):
-            return bool(gmail.external_callback)
+            return passkey_mode or bool(gmail.external_callback)
 
         def session_token(self):
             try:
@@ -101,7 +117,10 @@ def handler_for(application, gmail, auth=None):
             return auth.valid(self.session_token())
 
         def require_auth(self, path):
-            if not auth.enabled or path in {"/login", "/login.js", "/style.css", "/api/health", "/api/ready", CALLBACK}:
+            if (path in {"/admin", "/port.js", "/port.css"} or path.startswith("/api/port/")) and not auth.enabled:
+                self.send_json(503, {"error": "PORT requires configured owner authentication"})
+                return False
+            if not auth.enabled or path in {"/login", "/login.js", "/style.css", "/api/health", "/api/ready", "/api/auth/mode", CALLBACK}:
                 return True
             if self.authenticated():
                 return True
@@ -136,7 +155,9 @@ def handler_for(application, gmail, auth=None):
             path = urlsplit(self.path).path
             if not self.require_auth(path):
                 return
-            if path == "/api/discovery":
+            if path == "/api/auth/mode":
+                self.send_json(200, {"passkey_required": passkey_mode, "enrollment_required": passkey_mode and not auth.enrolled})
+            elif path == "/api/discovery":
                 self.send_json(200, application.discovery_state())
             elif path == "/api/gmail/status":
                 self.send_json(200, gmail.status(self.gmail_origin()))
@@ -146,7 +167,7 @@ def handler_for(application, gmail, auth=None):
                 except sqlite3.Error:
                     self.send_json(503, {"error": "Database temporarily unavailable"})
             elif path == CALLBACK:
-                clear_cookie = "clubsp_gmail=; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=0"
+                clear_cookie = "clubsp_gmail=; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=0" + ("; Secure" if self.auth_secure() else "")
                 try:
                     if len(self.path) > 8192:
                         raise ValueError("Google callback is too large")
@@ -180,6 +201,58 @@ def handler_for(application, gmail, auth=None):
                     self.send_json(200, self.relationship_state())
                 except sqlite3.Error:
                     self.send_json(503, {"error": "Database temporarily unavailable"})
+            elif path == "/api/port/desk":
+                try:
+                    workspace = application.state()
+                    rel = self.relationship_state()
+                    market = market_state(workspace, rel, port_market.observations())
+                    overview = port_overview(workspace, funding.state(workspace), rel, gmail.status(self.gmail_origin()))
+                    contracts = []
+                    with application.database.session() as (connection, _):
+                        for state in workspace.get("transactions", {}).values():
+                            for document in state.get("documents", []):
+                                try:
+                                    doc = reviewed_contract(connection, document["id"])
+                                except (ValueError, LookupError):
+                                    continue
+                                contracts.append({
+                                    "id": doc["id"], "address": doc["address"],
+                                    "kind": doc["document_kind"], "version": doc["version_reference"],
+                                })
+                    self.send_json(200, {
+                        "overview": overview, "market": market,
+                        "discovery": application.discovery_state(),
+                        "parcel_run": port_parcels.latest(),
+                        "provider_integrations": workspace.get("provider_integrations", {}),
+                        "search_intents": workspace.get("commitment_graph", {}).get("search_intents", []),
+                        "candidate_rows": workspace.get("sourcing", {}).get("rows", []),
+                        "deals": [{key: d[key] for key in ("id", "address", "city", "state", "stage", "strategy")} for d in workspace["deals"]],
+                        "seller_contacts": [{key: c[key] for key in ("id", "name", "email", "permission_status", "property_id", "role_reference", "role")} for c in workspace.get("communications", {}).get("contacts", [])],
+                        "contracts": contracts,
+                        "delivery_recipients": [
+                            {"id": r["id"], "name": r["profile"]["name"], "email": r["profile"]["email"],
+                             "profile_id": r["profile"]["id"], "event_id": r["event_id"],
+                             "kind": r["profile"]["kind"], "markets": r["profile"]["markets"],
+                             "draft_id": r["saved_drafts"][0]["id"] if r["saved_drafts"] else None}
+                            for r in rel["relationships"] if not r["blocked"] and not r["paused"]
+                            and r["profile"]["email"] and r["profile"]["permission"] == "owner_reviewed"
+                        ],
+                    })
+                except sqlite3.Error:
+                    self.send_json(503, {"error": "Database temporarily unavailable"})
+            elif path == "/api/port/overview":
+                try:
+                    workspace = application.state()
+                    relationship_state = self.relationship_state()
+                    gmail_state = gmail.status(self.gmail_origin())
+                    self.send_json(200, port_overview(
+                        workspace,
+                        funding.state(workspace),
+                        relationship_state,
+                        gmail_state,
+                    ))
+                except sqlite3.Error:
+                    self.send_json(503, {"error": "Database temporarily unavailable"})
             elif path == "/api/command-center":
                 try:
                     workspace = application.state()
@@ -201,11 +274,11 @@ def handler_for(application, gmail, auth=None):
                 self.send_json(403, {"error": "Use the local application URL"})
                 return
             origin = self.headers.get("Origin")
-            if origin and origin != "http://" + self.headers["Host"]:
+            if (passkey_mode and origin != auth.origin) or (origin and origin != self.gmail_origin()):
                 self.send_json(403, {"error": "Cross-origin requests are not allowed"})
                 return
             path = urlsplit(self.path).path
-            if path != "/api/auth/login" and not self.require_auth(path):
+            if path not in {"/api/auth/login", "/api/auth/passkey"} and not self.require_auth(path):
                 return
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 self.send_json(415, {"error": "Use application/json"})
@@ -221,7 +294,32 @@ def handler_for(application, gmail, auth=None):
                 data = json.loads(self.rfile.read(length), parse_constant=reject_constant)
                 if not isinstance(data, dict):
                     raise ValueError("Request body must be a JSON object")
-                if path == "/api/auth/login":
+                if path in {"/api/auth/login", "/api/auth/passkey"} and passkey_mode:
+                    try:
+                        if path == "/api/auth/login":
+                            if set(data) - {"secret", "enrollment_token"}:
+                                raise ValueError("Invalid login request")
+                            self.send_json(200, auth.begin(data.get("secret"), data.get("enrollment_token", "")))
+                            return
+                        if set(data) != {"flow", "credential"}:
+                            raise ValueError("Invalid verification request")
+                        token = auth.finish(data["flow"], data["credential"])
+                    except PermissionError as error:
+                        self.send_json(401, {"error": str(error)})
+                        return
+                    body = dumps({"authenticated": True}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Set-Cookie", auth.cookie(token, secure=True, max_age=SESSION_SECONDS))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                elif path == "/api/auth/passkey":
+                    self.send_json(404, {"error": "Passkey mode not configured"})
+                    return
+                elif path == "/api/auth/login":
                     if not auth.enabled:
                         raise ValueError("Owner authentication is not configured")
                     if set(data) != {"secret"} or not auth.verify_secret(data.get("secret")):
@@ -238,6 +336,8 @@ def handler_for(application, gmail, auth=None):
                     self.wfile.write(body)
                     return
                 elif path == "/api/auth/logout":
+                    if passkey_mode:
+                        auth.revoke(self.session_token())
                     body = dumps({"authenticated": False}).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -247,6 +347,16 @@ def handler_for(application, gmail, auth=None):
                     self.end_headers()
                     self.wfile.write(body)
                     return
+                elif path == "/api/port/parcels":
+                    if origin != self.gmail_origin():
+                        self.send_json(403, {"error": "A matching Origin is required"})
+                        return
+                    result = port_parcels.search(data)
+                elif path == "/api/port/prices":
+                    if origin != self.gmail_origin():
+                        self.send_json(403, {"error": "A matching Origin is required"})
+                        return
+                    result = port_market.record(data)
                 elif path == "/api/discovery/snapshot":
                     if origin != self.gmail_origin():
                         self.send_json(403, {"error": "A matching Origin is required"})
@@ -279,7 +389,7 @@ def handler_for(application, gmail, auth=None):
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))
                     self.send_header("Cache-Control", "no-store")
-                    self.send_header("Set-Cookie", "clubsp_gmail=" + state + "; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=600")
+                    self.send_header("Set-Cookie", "clubsp_gmail=" + state + "; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=600" + ("; Secure" if self.auth_secure() else ""))
                     self.end_headers()
                     self.wfile.write(body)
                     return
@@ -295,7 +405,7 @@ def handler_for(application, gmail, auth=None):
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))
                     self.send_header("Cache-Control", "no-store")
-                    self.send_header("Set-Cookie", "clubsp_gmail=" + state + "; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=600")
+                    self.send_header("Set-Cookie", "clubsp_gmail=" + state + "; Path=/auth/gmail; HttpOnly; SameSite=Lax; Max-Age=600" + ("; Secure" if self.auth_secure() else ""))
                     self.end_headers()
                     self.wfile.write(body)
                     return
@@ -524,7 +634,8 @@ def main():
     load_local_environment(Path(__file__).resolve().parent.parent / ".env")
     application = Application(args.db)
     gmail = GmailConnection(Path(args.db).parent / "private")
-    auth = OwnerAuth()
+    directory = os.environ.get("PORT_AUTH_DIRECTORY", "")
+    auth = PasskeyOwnerAuth(directory) if directory else OwnerAuth()
     readiness = deployment_readiness(args.db, gmail=gmail, auth=auth)
     if os.environ.get("CLUBSP_ENV", "development").strip().lower() == "production" and not readiness["ready"]:
         raise SystemExit("ClubSP production preflight failed: " + dumps(readiness))

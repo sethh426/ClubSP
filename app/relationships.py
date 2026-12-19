@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from core.memory.models import utc_now
 from .operations import business_today
+from .port_market import reviewed_contract, build_outreach_payload, outreach_blockers
 from .validation import list_field, number_field, text_field
 from .schema import assert_component_compatible, ensure_component
 
@@ -302,6 +303,14 @@ class RelationshipBook:
                 blockers.append("A newer draft exists")
             if draft["profile_id"] != profile["id"] or draft["event_id"] != (event["id"] if event else None):
                 blockers.append("Relationship or conversation changed; save a new draft")
+        if draft:
+            saved = self.decode(draft) if "payload" in draft.keys() else draft
+            if saved.get("contract_document_id"):
+                try:
+                    reviewed_contract(connection, saved["contract_document_id"])
+                except (ValueError, LookupError):
+                    blockers.append("Contract version or deal terms are no longer current")
+            blockers.extend(outreach_blockers(connection, profile, saved))
         stopped = connection.execute("SELECT 1 FROM relationship_stops WHERE relationship_id=?", (rid,)).fetchone()
         if stopped or email_blocked(connection, profile["email"]) or profile["permission"] == "blocked":
             blockers.append("Do not contact")
@@ -316,11 +325,29 @@ class RelationshipBook:
         profile_id = identifier(data, "profile_id")
         event_id = identifier(data, "event_id", False)
         previous = identifier(data, "draft_id", False)
-        payload = {"subject": text_field(data, "subject", 200), "body": text_field(data, "body", 8000)}
-        if "\r" in payload["subject"] or "\n" in payload["subject"]:
-            raise ValueError("Subject must be a single line")
-        encoded = json.dumps(payload, sort_keys=True)
+        contract_id = identifier(data, "contract_document_id", False)
+        if contract_id and data.get("owner_confirmed_recipient_and_secure_link") is not True:
+            raise ValueError("Confirm this is the intended recipient and the document link is access restricted")
         with self.database.session(write=True) as (connection, _):
+            if contract_id:
+                doc = reviewed_contract(connection, contract_id)
+                payload = {
+                    "subject": "PORT | document for your review",
+                    "body": (
+                        "Hello,\n\nPlease review the following document for " + doc["address"]
+                        + ". The document is provided for your review; please contact PORT or the closing professional with questions before signing.\n\n"
+                        + doc["document_reference"] + "\n\nThank you,\nPORT"
+                    ),
+                    "contract_document_id": contract_id,
+                }
+            elif data.get("port_outreach") is not None:
+                profile = self.decode(self.context(connection, rid, profile_id, event_id))
+                payload = build_outreach_payload(connection, profile, data["port_outreach"])
+            else:
+                payload = {"subject": text_field(data, "subject", 200), "body": text_field(data, "body", 8000)}
+            if "\r" in payload["subject"] or "\n" in payload["subject"]:
+                raise ValueError("Subject must be a single line")
+            encoded = json.dumps(payload, sort_keys=True)
             existing = connection.execute("SELECT * FROM relationship_drafts WHERE request_key=?", (key,)).fetchone()
             if existing:
                 if (existing["relationship_id"], existing["profile_id"], existing["event_id"], existing["previous_id"], existing["payload"]) != (rid, profile_id, event_id, previous, encoded):
@@ -611,6 +638,8 @@ class RelationshipBook:
             if reviewed["decision"] != "approved":
                 raise ValueError("The current draft review is not approved")
             message = self.decode(draft)
+            if (message.get("contract_document_id") or message.get("outreach_purpose")) and sender_email != "nationwideport@gmail.com":
+                raise ValueError("PORT delivery requires the configured nationwideport@gmail.com mailbox")
             payload = {
                 "recipient": profile["email"],
                 "sender": sender_email,

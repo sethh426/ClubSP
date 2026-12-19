@@ -58,14 +58,15 @@ test("deal evidence, money, operations, and reconciliation work through the brow
   await expect(page.locator("#deal-board")).toContainText("Owner max contract:");
   await expect(page.locator("#deal-board")).toContainText("Manual scenario analysis");
   const buyer = page.locator("#buyer-form");
-  await buyer.locator('[name="name"]').fill("Browser Buyer");
+  const buyerName = "Browser Buyer " + testInfo.project.name;
+  await buyer.locator('[name="name"]').fill(buyerName);
   await buyer.locator('[name="locations"]').fill("Fort Wayne, IN");
   await buyer.locator('[name="max_total_price"]').fill("200000");
   await buyer.locator('[name="max_repairs"]').fill("50000");
   await buyer.getByRole("button", { name: "Save buyer" }).click();
-  await expect(page.locator("#buyer-results")).toContainText("Browser Buyer");
+  await expect(page.locator("#buyer-results")).toContainText(buyerName);
   await page.getByRole("button", { name: "Run buyer matching" }).click();
-  await expect(page.locator("#deal-board")).toContainText("Browser Buyer");
+  await expect(page.locator("#deal-board")).toContainText(buyerName);
   await expect(page.locator("#deal-board")).toContainText("Funding evidence needs current owner review");
 
   const plan = page.locator(".money-plan-form");

@@ -11,6 +11,8 @@ COMPONENT_VERSIONS = {
     "discovery": 1,
     "funding": 1,
     "transactions": 1,
+    "port_market": 1,
+    "port_parcels": 1,
 }
 
 

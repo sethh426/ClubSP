@@ -11,6 +11,14 @@ from app.discovery import parse_notice, rank_sheriff_research, sheriff_research_
 from app.service import Application
 from app.server import create_server
 
+class FixtureClock(datetime):
+    """Keep the October 2026 sale fixture independent of the runner's real date."""
+    @classmethod
+    def now(cls, tz=None):
+        now = datetime(2026, 10, 5, 12, tzinfo=timezone.utc)
+        return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+
 NOTICE = '''<h1>Sale of North Campus Property</h1><p>Synthetic property located at 123 Example Road, Fort Wayne, Indiana.
 Tax Parcel No. 02-01-01-101-001.000-001.
 No bid for less than Example Dollars ($100,000.00) shall be considered.
@@ -128,7 +136,8 @@ def test_http_forbidden_is_recorded_as_source_access_blocked(tmp_path):
     assert cached['cached'] is True and cached['id'] == result['id']
 
 
-def test_reviewed_official_snapshot_parses_persists_and_creates_no_deal(tmp_path):
+def test_reviewed_official_snapshot_parses_persists_and_creates_no_deal(tmp_path, monkeypatch):
+    monkeypatch.setattr('app.discovery.datetime', FixtureClock)
     app = Application(tmp_path/'app.db')
     result = app.record_discovery_snapshot({
         'source_id': 'north_campus',
@@ -233,7 +242,8 @@ def test_sheriff_sale_no_sales_and_unknown_layout():
         parse_notice('sheriff_sales', 'unrelated document', now)
 
 
-def test_sheriff_discovery_persists_research_only_candidates_and_unknown_price_buyer_screen(tmp_path):
+def test_sheriff_discovery_persists_research_only_candidates_and_unknown_price_buyer_screen(tmp_path, monkeypatch):
+    monkeypatch.setattr('app.discovery.datetime', FixtureClock)
     app = Application(tmp_path/'app.db')
     app.sheriff_discovery_fetch = lambda url, now: SHERIFF_TEXT
     app.parcel_resolver = lambda candidate: {"status": "unresolved", "reason": "Synthetic unresolved fixture"}

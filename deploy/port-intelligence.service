@@ -1,0 +1,29 @@
+[Unit]
+Description=PORT private property intelligence
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portintel
+Group=portintel
+WorkingDirectory=/opt/port-intelligence/current
+EnvironmentFile=/etc/port-intelligence/port.env
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+ExecStart=/opt/port-intelligence/current/.venv/bin/python -m app.server --db /var/lib/port-intelligence/workspace.sqlite3 --port 8765
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/port-intelligence
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
