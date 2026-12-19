@@ -17,6 +17,7 @@ from .gmail_send import send_approved_draft
 from .funding import FundingBook
 from .relationships import RelationshipBook
 from .command_center import build_command_center
+from .port_overview import port_overview
 from .auth import OwnerAuth, SESSION_COOKIE
 from .preflight import deployment_readiness
 
@@ -178,6 +179,19 @@ def handler_for(application, gmail, auth=None):
             elif path == "/api/relationships":
                 try:
                     self.send_json(200, self.relationship_state())
+                except sqlite3.Error:
+                    self.send_json(503, {"error": "Database temporarily unavailable"})
+            elif path == "/api/port/overview":
+                try:
+                    workspace = application.state()
+                    relationship_state = self.relationship_state()
+                    gmail_state = gmail.status(self.gmail_origin())
+                    self.send_json(200, port_overview(
+                        workspace,
+                        funding.state(workspace),
+                        relationship_state,
+                        gmail_state,
+                    ))
                 except sqlite3.Error:
                     self.send_json(503, {"error": "Database temporarily unavailable"})
             elif path == "/api/command-center":
