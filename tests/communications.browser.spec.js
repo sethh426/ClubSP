@@ -4,6 +4,7 @@ test("seller evidence, current reply review, stop control and synthetic practice
   const errors = []; page.on("pageerror", error => errors.push(error.message));
   const suffix = testInfo.project.name + "-" + Date.now();
   await page.goto("/");
+  await expect(page.locator("#connection")).toHaveText("Saved locally");
   const property = page.locator("#property-form");
   await property.locator("[name=address]").fill("123 Synthetic Conversation " + suffix);
   await property.locator("[name=city]").fill("Fort Wayne");

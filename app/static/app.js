@@ -225,8 +225,13 @@ async function refresh() {
   $("connection").textContent = "Saved locally";
   render();
 }
+let mutationRunning = false;
 async function runForm(form, action, success, reset = false) {
-  const buttons = Array.from(document.querySelectorAll("button[type=submit]"));
+  if (mutationRunning || !state) return;
+  mutationRunning = true;
+  // Disable action buttons as well as submits. A matching/research action must
+  // not start while another mutation is saving or refreshing the workspace.
+  const buttons = Array.from(document.querySelectorAll("button"));
   const previousDisabled = buttons.map(button=>button.disabled);
   const forms = Array.from(document.querySelectorAll("form"));
   const previousInert = forms.map(item=>item.inert);
@@ -241,6 +246,7 @@ async function runForm(form, action, success, reset = false) {
   finally {
     buttons.forEach((button,i) => button.disabled = previousDisabled[i]);
     forms.forEach((item,i)=>item.inert=previousInert[i]);
+    mutationRunning = false;
   }
 }
 $("property-form").addEventListener("submit", event => {
@@ -282,7 +288,9 @@ $("prediction-form").addEventListener("submit", event => {
 });
 $("search").addEventListener("input", () => { if (state) renderList(); });
 bindDealForms();
-refresh().catch(error => {
+const initialPropertySubmit = $("property-form").querySelector("button[type=submit]");
+initialPropertySubmit.disabled = true;
+refresh().then(() => { initialPropertySubmit.disabled = false; }).catch(error => {
   $("connection").textContent = "Offline";
   message("Could not connect to the app: " + error.message + ". Reload after starting the server.", true);
 });
