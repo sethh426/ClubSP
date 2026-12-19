@@ -12,8 +12,9 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
@@ -30,7 +31,7 @@ jobs:
           path: pytest-${{ matrix.python-version }}.xml
           retention-days: 2
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,6 +54,7 @@ jobs:
       - run: node --check app/static/command.js
       - run: node --check app/static/funding.js
       - run: node --check app/static/relationships.js
+      - run: node --check app/static/port.js
       - run: npx playwright test
       - run: npx playwright test -c playwright.funding.config.js
       - run: npx playwright test -c playwright.economics.config.js
